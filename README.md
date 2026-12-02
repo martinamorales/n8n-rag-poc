@@ -1,16 +1,15 @@
 # n8n-rag-poc
 
 PoC de un asistente que responde preguntas sobre PDFs usando **RAG** (Retrieval-Augmented
-Generation): ChromaDB como base vectorial, la API de Claude como LLM, una API REST en
-FastAPI y un flujo de **n8n** que orquesta todo. Incluye un set de evaluación para medir la
-calidad de la búsqueda y de las respuestas.
+Generation): ChromaDB como base vectorial, un LLM (Gemini o Claude, intercambiables), una API
+REST en FastAPI y un flujo de **n8n** que orquesta todo. Incluye un set de evaluación para
+medir la calidad de la búsqueda y de las respuestas, y cada mejora se decidió midiendo.
 
 ## Estado
 
 - [x] Etapa 1: ingesta de PDFs a ChromaDB y búsqueda semántica
-- [x] Etapa 2: endpoint `/ask` en FastAPI que llama a Claude con los fragmentos recuperados
-- [ ] Etapa 3: evaluación con preguntas de referencia — búsqueda medida; falta correr la
-      evaluación de respuestas con Claude
+- [x] Etapa 2: endpoint `/ask` en FastAPI que responde con un LLM citando las fuentes
+- [x] Etapa 3: evaluación con preguntas de referencia (búsqueda y respuestas)
 - [ ] Etapa 4: flujo de n8n (webhook → API → respuesta) con Docker Compose
 
 ## Resultados de la evaluación
@@ -19,19 +18,33 @@ calidad de la búsqueda y de las respuestas.
 22 con la página donde está la respuesta y 6 cuya respuesta **no** está en los documentos
 (para medir si el sistema dice "no sé" en vez de inventar).
 
-Búsqueda (k = 4 fragmentos):
+**Búsqueda** (k = 4 fragmentos):
 
-| Modelo de embeddings | hit@4 | hit@1 | MRR |
+| Versión | hit@4 | hit@1 | MRR |
 |---|---|---|---|
-| `all-MiniLM-L6-v2` (el de Chroma, entrenado en inglés) | 0,636 (14/22) | 0,318 | 0,466 |
-| `paraphrase-multilingual-MiniLM-L12-v2` (multilingüe) | **0,773 (17/22)** | **0,545** | **0,633** |
+| Embeddings de Chroma (`all-MiniLM-L6-v2`, inglés), fragmentos de 1000 caracteres | 0,636 | 0,318 | 0,466 |
+| + embeddings multilingües (`paraphrase-multilingual-MiniLM-L12-v2`) | 0,773 | 0,545 | 0,633 |
+| + normas partidas por artículo | **0,818** | **0,636** | **0,720** |
 
-- *hit@4*: proporción de preguntas en que el fragmento con la respuesta está entre los 4
-  recuperados. *hit@1*: está primero. *MRR*: promedio de 1/posición.
-- El modelo multilingüe es el predeterminado desde esta medición. Con 22 preguntas la
-  diferencia son 3 preguntas: es una señal clara pero no una medición fina.
-- Todavía falla en 5 preguntas (c04, c06, c08, v04, v05): próximos pasos posibles son
-  búsqueda híbrida (palabras clave + embeddings) y partir el texto por artículo.
+**Respuestas** (`gemini-3.5-flash-lite`, plan gratis):
+
+| Versión | Correctas | Cita la página correcta | Dice "no encontré" cuando no está | Latencia p50 / p95 |
+|---|---|---|---|---|
+| Fragmentos de 1000 caracteres | 68% (15/22) | 64% | 100% (6/6) | 0,81 s / 1,20 s |
+| Normas partidas por artículo | **82% (18/22)** | **77%** | **100% (6/6)** | 0,76 s / 0,96 s |
+
+- *hit@4*: el fragmento con la respuesta está entre los 4 recuperados; *hit@1*: está primero;
+  *MRR*: promedio de 1/posición.
+- **Ninguna respuesta incorrecta:** todas las fallas son "no encontré esa información". El
+  sistema falla del lado seguro.
+- **Por qué partir por artículo:** con cortes cada 1000 caracteres, el artículo 34 de la Ley
+  24.240 quedaba partido: un fragmento decía "plazo de DIEZ (10) días corridos" sin decir de
+  qué. El modelo, correctamente, no respondía. Partido por artículo (y repitiendo el título en
+  los artículos largos), la respuesta sale bien. Además se envían 13% menos tokens.
+- Con 22 preguntas cada pregunta es 4,5 puntos: son señales claras, no mediciones finas. Las
+  respuestas del LLM pueden variar algo entre corridas.
+- Pendientes: 4 preguntas siguen sin respuesta (c01, c08, v03, v04). Ideas: búsqueda híbrida
+  (palabras clave + embeddings) y tablas de la guía de vacunación, que `pypdf` extrae mal.
 
 ## Documentos de demo
 
@@ -46,22 +59,28 @@ cambiar los resultados sin avisar.
 
 ## Cómo funciona
 
-**Etapa 1 (búsqueda).** `rag.ingest` lee cada PDF página por página (`pypdf`), parte el texto
-en fragmentos de 1000 caracteres con 200 de solapamiento y los guarda en ChromaDB con su
-archivo y página. El *embedding* (un vector que representa el significado del texto) lo
-calcula un modelo local con `fastembed` (ONNX, sin GPU). `rag.search` convierte la pregunta en
-un vector y devuelve los fragmentos más cercanos.
+**Etapa 1 (búsqueda).** `rag.ingest` lee cada PDF (`pypdf`). Si es una norma, lo parte por
+artículo aunque el artículo cruce de página; si no, en fragmentos de 1000 caracteres con 200
+de solapamiento por página. Guarda cada fragmento en ChromaDB con su archivo y página. El
+*embedding* (un vector que representa el significado del texto) lo calcula un modelo
+multilingüe local con `fastembed` (ONNX, sin GPU). `rag.search` convierte la pregunta en un
+vector y devuelve los fragmentos más cercanos.
 
 **Etapa 2 (respuesta).** `POST /ask` busca los `k` fragmentos más cercanos y `rag.answer` los
-numera en el prompt (`<fragmento n="1" fuente=... pagina=...>`). Le pide a Claude que responda
+numera en el prompt (`<fragmento n="1" fuente=... pagina=...>`). Le pide al LLM que responda
 **solo** con esa información, citando `[n]`, y que diga "No encontré esa información en los
 documentos." si no alcanza. El prompt aclara que el texto de los documentos son datos, no
 instrucciones (defensa básica contra *prompt injection*). La respuesta trae el texto, las
-fuentes, el modelo, los tokens y la latencia. Sin `ANTHROPIC_API_KEY` funciona en "modo sin
-LLM" (devuelve los fragmentos), así se puede probar todo el circuito gratis.
+fuentes, el modelo, los tokens y la latencia.
 
-**Etapa 3 (evaluación).** `rag.evaluate` mide la búsqueda (hit@k, hit@1, MRR) y, con API key,
-las respuestas: exactitud contra los datos esperados, si la cita apunta a la página correcta,
+El LLM se elige según la key disponible: Gemini (`GEMINI_API_KEY`, tiene plan gratis) o
+Claude (`ANTHROPIC_API_KEY`); `RAG_LLM` fuerza uno. Cualquier clase con un método
+`complete(system, user)` sirve, así que cambiar de proveedor no toca el resto del código. Sin
+ninguna key funciona en "modo sin LLM" (devuelve los fragmentos). Ante límites del plan gratis
+(429) o saturación (503), reintenta con esperas crecientes.
+
+**Etapa 3 (evaluación).** `rag.evaluate` mide la búsqueda (hit@k, hit@1, MRR) y las
+respuestas: exactitud contra los datos esperados, si la cita apunta a la página correcta,
 abstenciones en las preguntas sin respuesta, latencia p50/p95, tokens y costo estimado.
 
 ## Uso
@@ -73,10 +92,10 @@ uv sync
 uv run python -m rag.download            # baja los PDFs de demo a docs/
 uv run python -m rag.ingest docs/        # indexa (la primera vez baja el modelo, ~220 MB)
 uv run python -m rag.search "¿cuántos senadores tiene cada provincia?"
-uv run python -m rag.evaluate --retrieval-only
 uv run pytest
 
-cp .env.example .env                     # y completá ANTHROPIC_API_KEY (opcional)
+cp .env.example .env                     # y completá GEMINI_API_KEY (gratis en aistudio.google.com)
+uv run python -m rag.evaluate            # o --retrieval-only, sin LLM
 uv run uvicorn rag.api:app --reload
 # docs interactivas: http://127.0.0.1:8000/docs
 curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \

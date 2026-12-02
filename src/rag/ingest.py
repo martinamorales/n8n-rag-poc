@@ -86,11 +86,15 @@ def collection_name(embeddings: str) -> str:
     return f"{COLLECTION}-{re.sub(r'[^a-z0-9]+', '-', embeddings.split('/')[-1].lower())}"
 
 
-def get_collection(embeddings: str | None = None):
+def get_collection(embeddings: str | None = None, reset: bool = False):
     """Abre (o crea) la colección. Por defecto usa DEFAULT_EMBEDDINGS (fastembed); con
     RAG_EMBEDDINGS=default usa el modelo propio de Chroma (all-MiniLM-L6-v2, en inglés)."""
     embeddings = embeddings or os.environ.get("RAG_EMBEDDINGS", DEFAULT_EMBEDDINGS)
     client = chromadb.PersistentClient(path=DB_DIR)
+    if reset:
+        if collection_name(embeddings) in [c.name for c in client.list_collections()]:
+            client.delete_collection(collection_name(embeddings))
+        return None
     if embeddings == "default":
         return client.get_or_create_collection(COLLECTION)
     return client.get_or_create_collection(
@@ -98,16 +102,66 @@ def get_collection(embeddings: str | None = None):
     )
 
 
+# Inicio de un artículo de una norma: "ARTICULO 34. —", "ARTICULO 10 bis. —", "Art. 15.-".
+# Sensible a mayúsculas a propósito: las menciones dentro del texto ("el artículo 4º",
+# "art. 14 de la Ley") van en minúscula y no deben cortar.
+ARTICLE_START = re.compile(r"(?:ART[IÍ]CULO|Art\.)\s*\d+\s*[°º]?\s*(?:bis|ter)?\s*[.:\-—]")
+MIN_ARTICLES = 5      # con menos, el documento no es una norma: se parte por tamaño
+HEADER_CHARS = 80     # cuánto del comienzo del artículo se repite en sus fragmentos siguientes
+
+
+def page_at(page_starts: list[tuple[int, int]], offset: int) -> int:
+    """Página donde cae un carácter, dado [(offset donde empieza la página, número)]."""
+    page = page_starts[0][1]
+    for start, number in page_starts:
+        if start > offset:
+            break
+        page = number
+    return page
+
+
+def split_by_articles(pages: list[tuple[int, str]]) -> list[tuple[int, str]] | None:
+    """Parte una norma en artículos, aunque un artículo cruce de página.
+
+    Devuelve [(página, fragmento)], o None si el documento casi no tiene artículos. Un artículo
+    largo se subdivide, y cada parte después de la primera lleva el comienzo del artículo
+    ("ARTICULO 34. — Revocación de aceptación...") para no perder de qué trata.
+    """
+    text, page_starts = "", []
+    for number, page_text in pages:
+        page_starts.append((len(text), number))
+        text += " ".join(page_text.split()) + " "
+    cuts = [m.start() for m in ARTICLE_START.finditer(text)]
+    if len(cuts) < MIN_ARTICLES:
+        return None
+
+    chunks = []
+    bounds = [0, *cuts, len(text)]  # lo que hay antes del primer artículo (preámbulo) también va
+    for start, end in zip(bounds, bounds[1:]):
+        article = text[start:end].rstrip()
+        if not article.strip():
+            continue
+        header = article[:HEADER_CHARS].rsplit(" ", 1)[0]
+        for i, piece in enumerate(chunk_text(article)):
+            page = page_at(page_starts, start + i * (CHUNK_SIZE - CHUNK_OVERLAP))
+            chunks.append((page, piece if i == 0 else f"{header} [...] {piece}"))
+    return chunks
+
+
+def split_document(pages: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Por artículo si es una norma; si no, por tamaño dentro de cada página."""
+    return split_by_articles(pages) or [
+        (number, chunk) for number, page_text in pages for chunk in chunk_text(page_text)
+    ]
+
+
 def ingest_pdf(path: Path, collection) -> int:
     """Indexa un PDF. Devuelve cuántos fragmentos guardó."""
     ids, documents, metadatas = [], [], []
-    for page_num, page_text in read_pdf(path):
-        for j, chunk in enumerate(chunk_text(page_text)):
-            # id determinístico: si reindexás el mismo PDF, se pisa en vez de duplicarse
-            raw_id = f"{path.name}|{page_num}|{j}"
-            ids.append(hashlib.sha1(raw_id.encode()).hexdigest())
-            documents.append(chunk)
-            metadatas.append({"source": path.name, "page": page_num})
+    for i, (page_num, chunk) in enumerate(split_document(read_pdf(path))):
+        ids.append(hashlib.sha1(f"{path.name}|{i}".encode()).hexdigest())
+        documents.append(chunk)
+        metadatas.append({"source": path.name, "page": page_num})
     if ids:
         collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
     return len(ids)
@@ -118,11 +172,13 @@ def main() -> None:
     parser.add_argument("folder", type=Path, help="carpeta con PDFs")
     args = parser.parse_args()
 
-    collection = get_collection()
     pdfs = sorted(args.folder.glob("*.pdf"))
     if not pdfs:
         print(f"No encontré PDFs en {args.folder}")
         return
+    # Se reindexa desde cero: si cambia la forma de partir el texto, no quedan fragmentos viejos.
+    get_collection(reset=True)
+    collection = get_collection()
     for pdf in pdfs:
         n = ingest_pdf(pdf, collection)
         print(f"{pdf.name}: {n} fragmentos")
