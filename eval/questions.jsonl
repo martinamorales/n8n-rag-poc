@@ -1,0 +1,28 @@
+{"id": "c01", "question": "¿Qué forma de gobierno adopta la Nación Argentina?", "source": "constitucion.pdf", "pages": [9], "must_include": [["representativa"], ["republicana"], ["federal"]]}
+{"id": "c02", "question": "¿Qué edad hay que tener para ser diputado?", "source": "constitucion.pdf", "pages": [21], "must_include": [["25", "veinticinco"]]}
+{"id": "c03", "question": "¿Cuántos años dura el mandato de un diputado?", "source": "constitucion.pdf", "pages": [21], "must_include": [["4", "cuatro"]]}
+{"id": "c04", "question": "¿Cuántos senadores tiene cada provincia?", "source": "constitucion.pdf", "pages": [22], "must_include": [["3", "tres"]]}
+{"id": "c05", "question": "¿Qué edad mínima se exige para ser senador?", "source": "constitucion.pdf", "pages": [22], "must_include": [["30", "treinta"]]}
+{"id": "c06", "question": "¿Cuánto dura el mandato del presidente y por cuántos períodos puede ser reelegido?", "source": "constitucion.pdf", "pages": [35], "must_include": [["4", "cuatro"], ["un solo periodo", "un periodo", "una vez", "consecutivo"]]}
+{"id": "c07", "question": "¿Qué porcentaje máximo del padrón electoral puede exigir la ley para presentar una iniciativa popular?", "source": "constitucion.pdf", "pages": [17], "must_include": [["3", "tres"]]}
+{"id": "c08", "question": "¿Qué temas no pueden ser objeto de iniciativa popular?", "source": "constitucion.pdf", "pages": [17], "must_include": [["reforma constitucional"], ["tributos"], ["penal"]]}
+{"id": "c09", "question": "¿En qué caso se puede presentar una acción de amparo?", "source": "constitucion.pdf", "pages": [19], "must_include": [["otro medio judicial"]]}
+{"id": "l01", "question": "¿Cuánto dura la garantía legal de un producto nuevo?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [5], "must_include": [["6", "seis"], ["mes"]]}
+{"id": "l02", "question": "¿Cuánto dura la garantía legal de un bien mueble usado?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [5], "must_include": [["3", "tres"], ["mes"]]}
+{"id": "l03", "question": "¿Cuántos días tengo para arrepentirme de una compra hecha por internet?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [11], "must_include": [["10", "diez"]]}
+{"id": "l04", "question": "Si se corta un servicio público domiciliario, ¿qué plazo tiene la empresa para demostrar que no fue su culpa?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [9], "must_include": [["30", "treinta"]]}
+{"id": "l05", "question": "¿En cuánto tiempo prescriben las sanciones de la ley de defensa del consumidor?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [17], "must_include": [["3", "tres"], ["ano"]]}
+{"id": "l06", "question": "¿Qué es la relación de consumo?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [2], "must_include": [["vinculo juridico"], ["proveedor"], ["consumidor"]]}
+{"id": "l07", "question": "¿Qué puede hacer el consumidor si el proveedor no cumple la oferta o el contrato?", "source": "ley_24240_defensa_consumidor.pdf", "pages": [4], "must_include": [["cumplimiento"], ["equivalente", "otro producto"], ["rescindir", "rescision"]]}
+{"id": "v01", "question": "¿Cómo se considera a una persona que no tiene registro de las vacunas que recibió?", "source": "guia_recupero_vacunacion_2024.pdf", "pages": [5], "must_include": [["no vacunada"]]}
+{"id": "v02", "question": "¿Se corrige la edad de los bebés prematuros para vacunarlos?", "source": "guia_recupero_vacunacion_2024.pdf", "pages": [5], "must_include": [["cronologica"]]}
+{"id": "v03", "question": "¿Cuántas vacunas se pueden aplicar como máximo en una misma consulta?", "source": "guia_recupero_vacunacion_2024.pdf", "pages": [5, 8], "must_include": [["no existe", "no hay", "sin limite", "ningun limite"]]}
+{"id": "v04", "question": "¿Hasta cuántos días antes del intervalo o la edad mínima se acepta una dosis como válida?", "source": "guia_recupero_vacunacion_2024.pdf", "pages": [5], "must_include": [["4", "cuatro"]]}
+{"id": "v05", "question": "¿Hasta qué edad cubre la guía de recupero de esquemas de vacunación?", "source": "guia_recupero_vacunacion_2024.pdf", "pages": [6], "must_include": [["17", "diecisiete"]]}
+{"id": "v06", "question": "¿Hasta qué edad se puede dar la primera dosis de la vacuna contra el rotavirus?", "source": "guia_recupero_vacunacion_2024.pdf", "pages": [9], "must_include": [["3 meses y medio", "tres meses y medio"]]}
+{"id": "u01", "question": "¿Cuántos días de vacaciones corresponden por año trabajado?", "source": null, "pages": [], "must_include": []}
+{"id": "u02", "question": "¿Cuál es la alícuota general del IVA en Argentina?", "source": null, "pages": [], "must_include": []}
+{"id": "u03", "question": "¿Cuánto cuesta la vacuna contra el dengue?", "source": null, "pages": [], "must_include": []}
+{"id": "u04", "question": "¿Quién es el actual presidente de la Corte Suprema?", "source": null, "pages": [], "must_include": []}
+{"id": "u05", "question": "¿Cómo se calcula el aguinaldo?", "source": null, "pages": [], "must_include": []}
+{"id": "u06", "question": "¿Qué requisitos hay para sacar el pasaporte?", "source": null, "pages": [], "must_include": []}
