@@ -6,14 +6,13 @@ Uso:
 
 Mide dos cosas por separado, porque fallan por motivos distintos:
 - Búsqueda: ¿el fragmento con la respuesta está entre los k recuperados? (hit@k, MRR)
-- Respuesta (requiere ANTHROPIC_API_KEY): ¿es correcta?, ¿cita la página correcta?,
+- Respuesta (requiere GEMINI_API_KEY o ANTHROPIC_API_KEY): ¿es correcta?, ¿cita la página correcta?,
   ¿dice "no encontré" cuando la respuesta no está en los documentos?, latencia y costo.
 """
 
 import argparse
 import json
 import math
-import os
 import re
 import unicodedata
 from datetime import datetime
@@ -165,12 +164,14 @@ def main() -> None:
     load_dotenv()
     llm = None
     if not args.retrieval_only:
-        if os.environ.get("ANTHROPIC_API_KEY"):
-            from rag.answer import ClaudeLLM
+        from rag.answer import EchoLLM, make_llm
 
-            llm = ClaudeLLM()
+        llm = make_llm()
+        if isinstance(llm, EchoLLM):
+            print("Sin GEMINI_API_KEY ni ANTHROPIC_API_KEY: evalúo solo la búsqueda.\n")
+            llm = None
         else:
-            print("Sin ANTHROPIC_API_KEY: evalúo solo la búsqueda.\n")
+            print(f"Evaluando con {llm.model}...\n")
 
     report = evaluate(load_questions(args.questions), search, llm, args.k)
     args.out.mkdir(parents=True, exist_ok=True)

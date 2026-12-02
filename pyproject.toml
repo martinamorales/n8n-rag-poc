@@ -9,6 +9,7 @@ dependencies = [
     "chromadb>=1.0",
     "fastapi>=0.165.0",
     "fastembed>=0.9.1",
+    "google-genai>=3.6.1",
     "pypdf>=5.0",
     "python-dotenv>=1.2.4",
     "uvicorn[standard]>=0.55.0",

@@ -65,3 +65,20 @@ def test_ask_endpoint():
         assert client.post("/ask", json={"question": ""}).status_code == 422  # pregunta vacía
     finally:
         app.dependency_overrides.clear()
+
+
+def test_make_llm_picks_provider_from_available_keys(monkeypatch):
+    from rag.answer import ClaudeLLM, GeminiLLM, make_llm
+
+    for var in ("RAG_LLM", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    assert isinstance(make_llm(), EchoLLM)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "clave-falsa")
+    assert isinstance(make_llm(), ClaudeLLM)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-falsa")
+    assert isinstance(make_llm(), GeminiLLM)  # Gemini tiene prioridad (plan gratis)
+
+    monkeypatch.setenv("RAG_LLM", "echo")
+    assert isinstance(make_llm(), EchoLLM)  # RAG_LLM fuerza la elección

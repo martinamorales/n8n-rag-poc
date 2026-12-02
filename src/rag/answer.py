@@ -1,8 +1,8 @@
 """Etapa 2 del RAG: la "G" (generation).
 
 Toma los fragmentos que devolvió la búsqueda, los pone en el prompt numerados y le pide a un
-LLM una respuesta que cite esos números. Si no hay API key, usa `EchoLLM`, que no llama a
-ningún modelo: sirve para probar todo el circuito gratis.
+LLM (Gemini o Claude) una respuesta que cite esos números. Si no hay ninguna API key, usa
+`EchoLLM`, que no llama a ningún modelo: sirve para probar todo el circuito gratis.
 """
 
 import os
@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 
 DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"  # el que Google habilita a cuentas nuevas del plan gratis
 # Modelos que aceptan `fallbacks="default"`: si el modelo rechaza la pregunta por una regla de
 # seguridad, la API la reintenta sola con otro modelo dentro de la misma llamada.
 MODELS_WITH_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"}
@@ -79,6 +80,45 @@ class ClaudeLLM:
         )
 
 
+class GeminiLLM:
+    """Llama a Gemini (Google) con el SDK google-genai. Lee la key de GEMINI_API_KEY.
+
+    El plan gratis limita los pedidos por minuto y tiene menos prioridad cuando hay mucha
+    demanda: ante un 429 o un 503, espera y reintenta con esperas crecientes.
+    """
+
+    def __init__(self, model: str | None = None, max_retries: int = 5, wait_s: float = 10.0):
+        from google import genai
+
+        self.client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        self.model = model or os.environ.get("RAG_MODEL", DEFAULT_GEMINI_MODEL)
+        self.max_retries = max_retries
+        self.wait_s = wait_s
+
+    def complete(self, system: str, user: str) -> LLMReply:
+        from google.genai import errors, types
+
+        config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=4000)
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model, contents=user, config=config
+                )
+                break
+            except errors.APIError as e:
+                # 429 = demasiados pedidos (límite del plan gratis); 500/503 = servidor saturado
+                if e.code not in (429, 500, 503) or attempt == self.max_retries:
+                    raise
+                time.sleep(self.wait_s * (2**attempt))  # 10 s, 20 s, 40 s...
+        usage = response.usage_metadata
+        return LLMReply(
+            text=response.text or "",
+            model=self.model,
+            input_tokens=(usage.prompt_token_count or 0) if usage else 0,
+            output_tokens=(usage.candidates_token_count or 0) if usage else 0,
+        )
+
+
 class EchoLLM:
     """Reemplazo sin costo: no llama a ningún modelo, devuelve los fragmentos recuperados."""
 
@@ -87,6 +127,27 @@ class EchoLLM:
             text="Modo sin LLM (falta ANTHROPIC_API_KEY). Fragmentos recuperados:\n\n" + user,
             model="sin-llm",
         )
+
+
+def make_llm():
+    """Elige el modelo según las keys disponibles (o RAG_LLM=gemini|claude|echo para forzarlo).
+
+    Cualquier clase con un método `complete(system, user) -> LLMReply` sirve: cambiar de
+    proveedor no toca el resto del código.
+    """
+    choice = os.environ.get("RAG_LLM", "").lower()
+    if not choice:
+        if os.environ.get("GEMINI_API_KEY"):
+            choice = "gemini"
+        elif os.environ.get("ANTHROPIC_API_KEY"):
+            choice = "claude"
+        else:
+            choice = "echo"
+    if choice == "gemini":
+        return GeminiLLM()
+    if choice == "claude":
+        return ClaudeLLM()
+    return EchoLLM()
 
 
 def answer(question: str, hits: list[dict], llm) -> dict:

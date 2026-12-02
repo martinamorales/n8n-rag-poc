@@ -5,16 +5,15 @@ Uso:
     # documentación interactiva en http://127.0.0.1:8000/docs
 """
 
-import os
 from functools import lru_cache
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI
 from pydantic import BaseModel, Field
 
-from rag.answer import ClaudeLLM, EchoLLM, answer
+from rag.answer import EchoLLM, answer, make_llm
 
-load_dotenv()  # lee ANTHROPIC_API_KEY (y RAG_MODEL, si está) del archivo .env
+load_dotenv()  # lee GEMINI_API_KEY / ANTHROPIC_API_KEY (y RAG_MODEL, si está) del archivo .env
 
 app = FastAPI(title="RAG PoC", description="Preguntas sobre PDFs con fuentes citadas")
 
@@ -42,8 +41,8 @@ class AskResponse(BaseModel):
 
 @lru_cache
 def get_llm():
-    """Claude si hay API key; si no, EchoLLM. Se crea una sola vez."""
-    return ClaudeLLM() if os.environ.get("ANTHROPIC_API_KEY") else EchoLLM()
+    """Gemini o Claude según la key disponible; si no hay ninguna, EchoLLM. Se crea una sola vez."""
+    return make_llm()
 
 
 def get_searcher():
@@ -54,7 +53,7 @@ def get_searcher():
 
 @app.get("/health")
 def health(llm=Depends(get_llm)):
-    return {"status": "ok", "llm": "claude" if isinstance(llm, ClaudeLLM) else "sin-llm"}
+    return {"status": "ok", "llm": "sin-llm" if isinstance(llm, EchoLLM) else llm.model}
 
 
 @app.post("/ask", response_model=AskResponse)
