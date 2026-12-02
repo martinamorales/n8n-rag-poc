@@ -24,3 +24,13 @@ def test_empty_text_has_no_chunks():
 def test_overlap_must_be_smaller_than_size():
     with pytest.raises(ValueError):
         chunk_text("abc", size=5, overlap=5)
+
+
+def test_each_embedding_model_gets_its_own_collection():
+    from rag.ingest import collection_name
+
+    assert collection_name("default") == "documentos"
+    assert (
+        collection_name("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
+        == "documentos-paraphrase-multilingual-minilm-l12-v2"
+    )

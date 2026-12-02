@@ -7,13 +7,20 @@ Uso:
 
 import argparse
 import hashlib
+import os
+import re
 from pathlib import Path
 
 import chromadb
+from chromadb import Documents, EmbeddingFunction, Embeddings
 from pypdf import PdfReader
 
 DB_DIR = "chroma_db"          # carpeta donde Chroma guarda la base en disco
 COLLECTION = "documentos"     # una "colección" es como una tabla
+
+# Modelo de embeddings por defecto: multilingüe, porque los documentos están en español.
+# En la evaluación mejoró hit@4 de 0,636 a 0,773 frente al modelo de Chroma (inglés).
+DEFAULT_EMBEDDINGS = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 CHUNK_SIZE = 1000             # caracteres por fragmento
 CHUNK_OVERLAP = 200           # solapamiento para no cortar ideas a la mitad
@@ -48,11 +55,47 @@ def read_pdf(path: Path) -> list[tuple[int, str]]:
     return pages
 
 
-def get_collection():
-    """Abre (o crea) la colección. Chroma calcula los embeddings solo, con un
-    modelo local chico (all-MiniLM-L6-v2) que se descarga la primera vez."""
+class FastEmbedFunction(EmbeddingFunction):
+    """Embeddings con un modelo de fastembed (corre en CPU con ONNX, sin PyTorch)."""
+
+    def __init__(self, model_name: str):
+        from fastembed import TextEmbedding
+
+        self.model_name = model_name
+        self.model = TextEmbedding(model_name)
+
+    def __call__(self, input: Documents) -> Embeddings:
+        return [vector.tolist() for vector in self.model.embed(list(input))]
+
+    @staticmethod
+    def name() -> str:
+        return "rag-fastembed"
+
+    def get_config(self) -> dict:
+        return {"model_name": self.model_name}
+
+    @staticmethod
+    def build_from_config(config: dict) -> "FastEmbedFunction":
+        return FastEmbedFunction(config["model_name"])
+
+
+def collection_name(embeddings: str) -> str:
+    """Una colección por modelo: vectores de modelos distintos no se pueden mezclar."""
+    if embeddings == "default":
+        return COLLECTION
+    return f"{COLLECTION}-{re.sub(r'[^a-z0-9]+', '-', embeddings.split('/')[-1].lower())}"
+
+
+def get_collection(embeddings: str | None = None):
+    """Abre (o crea) la colección. Por defecto usa DEFAULT_EMBEDDINGS (fastembed); con
+    RAG_EMBEDDINGS=default usa el modelo propio de Chroma (all-MiniLM-L6-v2, en inglés)."""
+    embeddings = embeddings or os.environ.get("RAG_EMBEDDINGS", DEFAULT_EMBEDDINGS)
     client = chromadb.PersistentClient(path=DB_DIR)
-    return client.get_or_create_collection(COLLECTION)
+    if embeddings == "default":
+        return client.get_or_create_collection(COLLECTION)
+    return client.get_or_create_collection(
+        collection_name(embeddings), embedding_function=FastEmbedFunction(embeddings)
+    )
 
 
 def ingest_pdf(path: Path, collection) -> int:
