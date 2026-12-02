@@ -5,12 +5,19 @@ description = "PoC: preguntas sobre PDFs con RAG (ChromaDB + Claude), expuesto p
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "anthropic>=2.16.0",
     "chromadb>=1.0",
+    "fastapi>=0.165.0",
     "pypdf>=5.0",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8.0",
+]
 
 [build-system]
 requires = ["hatchling"]
