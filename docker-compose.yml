@@ -1,0 +1,45 @@
+# Etapa 4: la API de RAG y n8n, cada uno en su contenedor.
+#   docker compose up -d --build
+#   API: http://localhost:8000/docs   ·   n8n: http://localhost:5678
+services:
+  api:
+    build: .
+    env_file:
+      - path: .env          # GEMINI_API_KEY (o ANTHROPIC_API_KEY); sin key, modo sin LLM
+        required: false
+    environment:
+      RAG_WARMUP: "1"       # carga el modelo de embeddings al arrancar, no en la primera pregunta
+    volumes:
+      - ./chroma_db:/app/chroma_db   # el índice se arma una vez (rag.ingest) y se reutiliza
+      - ./docs:/app/docs
+      - modelos:/models              # el modelo de embeddings (~220 MB) se baja una sola vez
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.5.4}
+    environment:
+      GENERIC_TIMEZONE: America/Argentina/Cordoba
+      TZ: America/Argentina/Cordoba
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+    ports:
+      - "127.0.0.1:5678:5678"
+    healthcheck:            # readiness: recién da 200 cuando terminó de preparar su base de datos
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 10s
+      start_period: 300s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  modelos:
+  n8n_data:

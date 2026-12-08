@@ -5,13 +5,22 @@ Uso:
 """
 
 import argparse
+import os
+from functools import lru_cache
 
-from rag.ingest import get_collection
+from rag.ingest import DEFAULT_EMBEDDINGS, get_collection
+
+
+@lru_cache(maxsize=2)
+def _collection(embeddings: str):
+    """Abre la colección una sola vez por proceso: cargar el modelo de embeddings tarda
+    segundos, y la API no debería pagarlo en cada pregunta."""
+    return get_collection(embeddings)
 
 
 def search(question: str, k: int = 4) -> list[dict]:
     """Devuelve los k fragmentos más parecidos a la pregunta."""
-    collection = get_collection()
+    collection = _collection(os.environ.get("RAG_EMBEDDINGS", DEFAULT_EMBEDDINGS))
     result = collection.query(query_texts=[question], n_results=k)
     # Chroma devuelve listas de listas (una por pregunta); tomamos la primera
     return [

@@ -5,6 +5,8 @@ Uso:
     # documentación interactiva en http://127.0.0.1:8000/docs
 """
 
+import os
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -15,7 +17,17 @@ from rag.answer import EchoLLM, answer, make_llm
 
 load_dotenv()  # lee GEMINI_API_KEY / ANTHROPIC_API_KEY (y RAG_MODEL, si está) del archivo .env
 
-app = FastAPI(title="RAG PoC", description="Preguntas sobre PDFs con fuentes citadas")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Con RAG_WARMUP=1 (en Docker) carga el modelo de embeddings antes de aceptar pedidos: el
+    # healthcheck pasa recién cuando la API puede responder rápido.
+    if os.environ.get("RAG_WARMUP") == "1":
+        get_searcher()("warmup", 1)
+    yield
+
+
+app = FastAPI(title="RAG PoC", description="Preguntas sobre PDFs con fuentes citadas", lifespan=lifespan)
 
 
 class AskRequest(BaseModel):

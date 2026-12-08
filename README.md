@@ -10,7 +10,7 @@ medir la calidad de la búsqueda y de las respuestas, y cada mejora se decidió 
 - [x] Etapa 1: ingesta de PDFs a ChromaDB y búsqueda semántica
 - [x] Etapa 2: endpoint `/ask` en FastAPI que responde con un LLM citando las fuentes
 - [x] Etapa 3: evaluación con preguntas de referencia (búsqueda y respuestas)
-- [ ] Etapa 4: flujo de n8n (webhook → API → respuesta) con Docker Compose
+- [x] Etapa 4: flujo de n8n (webhook → API → respuesta) con Docker Compose
 
 ## Resultados de la evaluación
 
@@ -83,6 +83,20 @@ ninguna key funciona en "modo sin LLM" (devuelve los fragmentos). Ante límites 
 respuestas: exactitud contra los datos esperados, si la cita apunta a la página correcta,
 abstenciones en las preguntas sin respuesta, latencia p50/p95, tokens y costo estimado.
 
+**Etapa 4 (orquestación).** Docker Compose levanta la API y n8n, cada uno en su contenedor. El
+flujo [`n8n/preguntar.json`](n8n/preguntar.json) tiene dos entradas, un **webhook** (para que
+otro sistema pregunte y reciba JSON) y un **chat web**, que comparten la llamada a la API:
+
+```
+webhook ─┐                                 ┌─> JSON: respuesta, fuentes, tokens, latencia
+         ├─> API /ask ─> arma la respuesta ─┤
+chat ────┘                                 └─> texto con las fuentes al pie
+```
+
+Si la respuesta no está en los documentos, el flujo no muestra fuentes. Los dos contenedores
+tienen healthcheck: n8n espera a que la API haya cargado el modelo de embeddings. Los puertos
+se publican solo en `127.0.0.1`, porque ni el webhook ni el chat piden autenticación.
+
 ## Uso
 
 Requiere [uv](https://docs.astral.sh/uv/).
@@ -101,3 +115,21 @@ uv run uvicorn rag.api:app --reload
 curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
      -d '{"question": "¿cuántos días tengo para devolver una compra online?"}'
 ```
+
+### Con Docker y n8n
+
+Con el índice ya armado (`rag.download` y `rag.ingest`, arriba) y el `.env` completo:
+
+```bash
+docker compose up -d --build --wait      # la primera vez tarda: baja imágenes y el modelo
+docker compose exec n8n n8n import:workflow --input=/workflows/preguntar.json
+docker compose exec n8n n8n publish:workflow --id=ragPreguntar0001
+docker compose restart n8n               # para que tome el flujo publicado
+
+curl -X POST http://localhost:5678/webhook/preguntar -H "Content-Type: application/json"      -d '{"question": "¿cuántos días tengo para devolver una compra online?"}'
+```
+
+- Chat: <http://localhost:5678/webhook/6f1c2a10-1002-4a00-9000-000000000002/chat>
+- Editor de n8n: <http://localhost:5678> (la primera vez pide crear un usuario local)
+- En Git Bash (Windows), anteponé `MSYS_NO_PATHCONV=1` al `import:workflow`.
+- `docker compose down` apaga todo y conserva los datos.

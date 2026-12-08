@@ -1,0 +1,170 @@
+{
+  "id": "ragPreguntar0001",
+  "name": "RAG: preguntas sobre documentos",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "6f1c2a10-0001-4a00-9000-000000000001",
+      "name": "Webhook /preguntar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "6f1c2a10-1001-4a00-9000-000000000001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "preguntar",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c2a10-0002-4a00-9000-000000000002",
+      "name": "Chat",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300],
+      "webhookId": "6f1c2a10-1002-4a00-9000-000000000002",
+      "parameters": {
+        "public": true,
+        "options": {
+          "title": "Preguntas sobre documentos",
+          "subtitle": "Constitución Nacional, Ley 24.240 de Defensa del Consumidor y guía de vacunación 2024",
+          "inputPlaceholder": "Escribí tu pregunta...",
+          "responseMode": "lastNode"
+        }
+      }
+    },
+    {
+      "id": "6f1c2a10-0003-4a00-9000-000000000003",
+      "name": "Pregunta (webhook)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "a1", "name": "question", "type": "string", "value": "={{ $json.body.question }}" },
+            { "id": "a2", "name": "canal", "type": "string", "value": "webhook" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c2a10-0004-4a00-9000-000000000004",
+      "name": "Pregunta (chat)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 300],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "b1", "name": "question", "type": "string", "value": "={{ $json.chatInput }}" },
+            { "id": "b2", "name": "canal", "type": "string", "value": "chat" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c2a10-0005-4a00-9000-000000000005",
+      "name": "API RAG /ask",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 150],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/ask",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ question: $json.question }) }}",
+        "options": { "timeout": 120000 }
+      }
+    },
+    {
+      "id": "6f1c2a10-0006-4a00-9000-000000000006",
+      "name": "Respuesta con fuentes",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [720, 150],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "c1", "name": "canal", "type": "string", "value": "={{ $('Pregunta (webhook)').isExecuted ? 'webhook' : 'chat' }}" },
+            { "id": "c2", "name": "respuesta", "type": "string", "value": "={{ $json.answer }}" },
+            { "id": "c3", "name": "fuentes", "type": "string", "value": "={{ $json.answer.startsWith('No encontré') ? '' : $json.sources.map(s => '[' + s.n + '] ' + s.source + ', p. ' + s.page).join('\\n') }}" },
+            { "id": "c4", "name": "output", "type": "string", "value": "={{ $json.answer + ($json.answer.startsWith('No encontré') ? '' : '\\n\\nFuentes:\\n' + $json.sources.map(s => '[' + s.n + '] ' + s.source + ', p. ' + s.page).join('\\n')) }}" },
+            { "id": "c5", "name": "modelo", "type": "string", "value": "={{ $json.model }}" },
+            { "id": "c6", "name": "tokens", "type": "number", "value": "={{ $json.input_tokens + $json.output_tokens }}" },
+            { "id": "c7", "name": "latencia_ms", "type": "number", "value": "={{ $json.latency_ms }}" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c2a10-0007-4a00-9000-000000000007",
+      "name": "¿Vino por webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [960, 150],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict", "version": 2 },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d1",
+              "leftValue": "={{ $json.canal }}",
+              "rightValue": "webhook",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c2a10-0008-4a00-9000-000000000008",
+      "name": "Responder al webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 50],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ respuesta: $json.respuesta, fuentes: $json.fuentes ? $('API RAG /ask').item.json.sources : [], modelo: $json.modelo, tokens: $json.tokens, latencia_ms: $json.latencia_ms }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6f1c2a10-0009-4a00-9000-000000000009",
+      "name": "Responder al chat",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1200, 250],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "e1", "name": "output", "type": "string", "value": "={{ $json.output }}" }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook /preguntar": { "main": [[{ "node": "Pregunta (webhook)", "type": "main", "index": 0 }]] },
+    "Chat": { "main": [[{ "node": "Pregunta (chat)", "type": "main", "index": 0 }]] },
+    "Pregunta (webhook)": { "main": [[{ "node": "API RAG /ask", "type": "main", "index": 0 }]] },
+    "Pregunta (chat)": { "main": [[{ "node": "API RAG /ask", "type": "main", "index": 0 }]] },
+    "API RAG /ask": { "main": [[{ "node": "Respuesta con fuentes", "type": "main", "index": 0 }]] },
+    "Respuesta con fuentes": { "main": [[{ "node": "¿Vino por webhook?", "type": "main", "index": 0 }]] },
+    "¿Vino por webhook?": {
+      "main": [
+        [{ "node": "Responder al webhook", "type": "main", "index": 0 }],
+        [{ "node": "Responder al chat", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}
