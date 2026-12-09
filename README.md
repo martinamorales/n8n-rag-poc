@@ -1,135 +1,145 @@
 # n8n-rag-poc
 
-PoC de un asistente que responde preguntas sobre PDFs usando **RAG** (Retrieval-Augmented
-Generation): ChromaDB como base vectorial, un LLM (Gemini o Claude, intercambiables), una API
-REST en FastAPI y un flujo de **n8n** que orquesta todo. Incluye un set de evaluación para
-medir la calidad de la búsqueda y de las respuestas, y cada mejora se decidió midiendo.
+Proof of concept of an assistant that answers questions about PDFs using **RAG**
+(Retrieval-Augmented Generation): ChromaDB as the vector store, an LLM (Gemini or Claude,
+interchangeable), a FastAPI REST API and an **n8n** workflow that orchestrates everything. It
+includes an evaluation set to measure search and answer quality, and every improvement was
+chosen by measuring it.
 
-## Estado
+The demo documents are public Argentine documents in Spanish, so questions, answers and the
+prompt are in Spanish.
 
-- [x] Etapa 1: ingesta de PDFs a ChromaDB y búsqueda semántica
-- [x] Etapa 2: endpoint `/ask` en FastAPI que responde con un LLM citando las fuentes
-- [x] Etapa 3: evaluación con preguntas de referencia (búsqueda y respuestas)
-- [x] Etapa 4: flujo de n8n (webhook → API → respuesta) con Docker Compose
+## Status
 
-## Resultados de la evaluación
+- [x] Stage 1: PDF ingestion into ChromaDB and semantic search
+- [x] Stage 2: `/ask` endpoint in FastAPI that answers with an LLM and cites its sources
+- [x] Stage 3: evaluation with reference questions (search and answers)
+- [x] Stage 4: n8n workflow (webhook → API → answer) with Docker Compose
 
-28 preguntas sobre 3 documentos públicos ([`eval/questions.jsonl`](eval/questions.jsonl)):
-22 con la página donde está la respuesta y 6 cuya respuesta **no** está en los documentos
-(para medir si el sistema dice "no sé" en vez de inventar).
+## Evaluation results
 
-**Búsqueda** (k = 4 fragmentos):
+28 questions about 3 public documents ([`eval/questions.jsonl`](eval/questions.jsonl)):
+22 with the page where the answer is, and 6 whose answer is **not** in the documents (to
+check that the system says "I don't know" instead of making something up).
 
-| Versión | hit@4 | hit@1 | MRR |
+**Search** (k = 4 chunks):
+
+| Version | hit@4 | hit@1 | MRR |
 |---|---|---|---|
-| Embeddings de Chroma (`all-MiniLM-L6-v2`, inglés), fragmentos de 1000 caracteres | 0,636 | 0,318 | 0,466 |
-| + embeddings multilingües (`paraphrase-multilingual-MiniLM-L12-v2`) | 0,773 | 0,545 | 0,633 |
-| + normas partidas por artículo | **0,818** | **0,636** | **0,720** |
+| Chroma's default embeddings (`all-MiniLM-L6-v2`, English), 1000-character chunks | 0.636 | 0.318 | 0.466 |
+| + multilingual embeddings (`paraphrase-multilingual-MiniLM-L12-v2`) | 0.773 | 0.545 | 0.633 |
+| + laws split by article | **0.818** | **0.636** | **0.720** |
 
-**Respuestas** (`gemini-3.5-flash-lite`, plan gratis):
+**Answers** (`gemini-3.5-flash-lite`, free tier):
 
-| Versión | Correctas | Cita la página correcta | Dice "no encontré" cuando no está | Latencia p50 / p95 |
+| Version | Correct | Cites the right page | Says "not found" when it isn't there | Latency p50 / p95 |
 |---|---|---|---|---|
-| Fragmentos de 1000 caracteres | 68% (15/22) | 64% | 100% (6/6) | 0,81 s / 1,20 s |
-| Normas partidas por artículo | **82% (18/22)** | **77%** | **100% (6/6)** | 0,76 s / 0,96 s |
+| 1000-character chunks | 68% (15/22) | 64% | 100% (6/6) | 0.81 s / 1.20 s |
+| Laws split by article | **82% (18/22)** | **77%** | **100% (6/6)** | 0.76 s / 0.96 s |
 
-- *hit@4*: el fragmento con la respuesta está entre los 4 recuperados; *hit@1*: está primero;
-  *MRR*: promedio de 1/posición.
-- **Ninguna respuesta incorrecta:** todas las fallas son "no encontré esa información". El
-  sistema falla del lado seguro.
-- **Por qué partir por artículo:** con cortes cada 1000 caracteres, el artículo 34 de la Ley
-  24.240 quedaba partido: un fragmento decía "plazo de DIEZ (10) días corridos" sin decir de
-  qué. El modelo, correctamente, no respondía. Partido por artículo (y repitiendo el título en
-  los artículos largos), la respuesta sale bien. Además se envían 13% menos tokens.
-- Con 22 preguntas cada pregunta es 4,5 puntos: son señales claras, no mediciones finas. Las
-  respuestas del LLM pueden variar algo entre corridas.
-- Pendientes: 4 preguntas siguen sin respuesta (c01, c08, v03, v04). Ideas: búsqueda híbrida
-  (palabras clave + embeddings) y tablas de la guía de vacunación, que `pypdf` extrae mal.
+- *hit@4*: the chunk with the answer is among the 4 retrieved; *hit@1*: it comes first;
+  *MRR*: mean of 1/position.
+- **No wrong answers:** every failure is "I couldn't find that information". The system fails
+  on the safe side.
+- **Why split by article:** with a cut every 1000 characters, article 34 of Law 24,240 was
+  split in two: one chunk said "within TEN (10) calendar days" without saying of what. The
+  model, correctly, did not answer. Split by article (repeating the heading in long
+  articles), the answer comes out right. It also sends 13% fewer tokens.
+- With 22 questions, each question is worth 4.5 points: these are clear signals, not fine
+  measurements. LLM answers can vary slightly between runs.
+- Still open: 4 questions remain unanswered (c01, c08, v03, v04). Ideas: hybrid search
+  (keywords + embeddings), and the tables in the vaccination guide, which `pypdf` extracts
+  poorly.
 
-## Documentos de demo
+## Demo documents
 
-`uv run python -m rag.download` baja de sus sitios oficiales y verifica con SHA-256:
+`uv run python -m rag.download` downloads them from their official sites and verifies them
+with SHA-256:
 
-- Constitución de la Nación Argentina (Biblioteca del Congreso, 2023)
-- Ley 24.240 de Defensa del Consumidor, texto actualizado (InfoLEG, 2020)
-- Guía rápida para el recupero de esquemas de vacunación (Ministerio de Salud, 2024)
+- Constitution of the Argentine Nation (Library of Congress, 2023)
+- Law 24,240 on Consumer Protection, updated text (InfoLEG, 2020)
+- Quick guide to catching up on vaccination schedules (Ministry of Health, 2024)
 
-Los PDFs no se suben al repo. Si un sitio publica otra versión, la descarga falla en vez de
-cambiar los resultados sin avisar.
+The PDFs are not committed to the repo. If a site publishes a different version, the download
+fails instead of silently changing the results.
 
-## Cómo funciona
+## How it works
 
-**Etapa 1 (búsqueda).** `rag.ingest` lee cada PDF (`pypdf`). Si es una norma, lo parte por
-artículo aunque el artículo cruce de página; si no, en fragmentos de 1000 caracteres con 200
-de solapamiento por página. Guarda cada fragmento en ChromaDB con su archivo y página. El
-*embedding* (un vector que representa el significado del texto) lo calcula un modelo
-multilingüe local con `fastembed` (ONNX, sin GPU). `rag.search` convierte la pregunta en un
-vector y devuelve los fragmentos más cercanos.
+**Stage 1 (search).** `rag.ingest` reads each PDF (`pypdf`). If it is a law, it splits it by
+article, even when an article crosses a page; otherwise into 1000-character chunks with 200
+characters of overlap per page. It stores each chunk in ChromaDB with its file and page. The
+*embedding* (a vector that represents the meaning of the text) is computed by a local
+multilingual model with `fastembed` (ONNX, no GPU). `rag.search` turns the question into a
+vector and returns the closest chunks.
 
-**Etapa 2 (respuesta).** `POST /ask` busca los `k` fragmentos más cercanos y `rag.answer` los
-numera en el prompt (`<fragmento n="1" fuente=... pagina=...>`). Le pide al LLM que responda
-**solo** con esa información, citando `[n]`, y que diga "No encontré esa información en los
-documentos." si no alcanza. El prompt aclara que el texto de los documentos son datos, no
-instrucciones (defensa básica contra *prompt injection*). La respuesta trae el texto, las
-fuentes, el modelo, los tokens y la latencia.
+**Stage 2 (answer).** `POST /ask` retrieves the `k` closest chunks and `rag.answer` numbers
+them in the prompt (`<fragmento n="1" fuente=... pagina=...>`). It asks the LLM to answer
+**only** from that information, citing `[n]`, and to reply "No encontré esa información en
+los documentos." ("I couldn't find that information in the documents.") when it isn't enough.
+The prompt states that document text is data, not instructions (a basic defense against
+*prompt injection*). The response includes the text, sources, model, tokens and latency.
 
-El LLM se elige según la key disponible: Gemini (`GEMINI_API_KEY`, tiene plan gratis) o
-Claude (`ANTHROPIC_API_KEY`); `RAG_LLM` fuerza uno. Cualquier clase con un método
-`complete(system, user)` sirve, así que cambiar de proveedor no toca el resto del código. Sin
-ninguna key funciona en "modo sin LLM" (devuelve los fragmentos). Ante límites del plan gratis
-(429) o saturación (503), reintenta con esperas crecientes.
+The LLM is chosen by the available key: Gemini (`GEMINI_API_KEY`, has a free tier) or Claude
+(`ANTHROPIC_API_KEY`); `RAG_LLM` forces one. Any class with a `complete(system, user)` method
+works, so switching providers doesn't touch the rest of the code. With no key at all it runs
+in "no-LLM mode" (returns the chunks). On free-tier limits (429) or overload (503), it retries
+with increasing waits.
 
-**Etapa 3 (evaluación).** `rag.evaluate` mide la búsqueda (hit@k, hit@1, MRR) y las
-respuestas: exactitud contra los datos esperados, si la cita apunta a la página correcta,
-abstenciones en las preguntas sin respuesta, latencia p50/p95, tokens y costo estimado.
+**Stage 3 (evaluation).** `rag.evaluate` measures search (hit@k, hit@1, MRR) and answers:
+accuracy against the expected facts, whether the citation points to the right page,
+abstentions on unanswerable questions, p50/p95 latency, tokens and estimated cost.
 
-**Etapa 4 (orquestación).** Docker Compose levanta la API y n8n, cada uno en su contenedor. El
-flujo [`n8n/preguntar.json`](n8n/preguntar.json) tiene dos entradas, un **webhook** (para que
-otro sistema pregunte y reciba JSON) y un **chat web**, que comparten la llamada a la API:
+**Stage 4 (orchestration).** Docker Compose starts the API and n8n, each in its own container.
+The workflow [`n8n/preguntar.json`](n8n/preguntar.json) has two entry points, a **webhook**
+(so another system can ask and get JSON back) and a **web chat**, which share the API call:
 
 ```
-webhook ─┐                                 ┌─> JSON: respuesta, fuentes, tokens, latencia
-         ├─> API /ask ─> arma la respuesta ─┤
-chat ────┘                                 └─> texto con las fuentes al pie
+webhook ─┐                                    ┌─> JSON: answer, sources, tokens, latency
+         ├─> API /ask ─> builds the response ─┤
+chat ────┘                                    └─> text with the sources at the bottom
 ```
 
-Si la respuesta no está en los documentos, el flujo no muestra fuentes. Los dos contenedores
-tienen healthcheck: n8n espera a que la API haya cargado el modelo de embeddings. Los puertos
-se publican solo en `127.0.0.1`, porque ni el webhook ni el chat piden autenticación.
+If the answer is not in the documents, the workflow shows no sources. Both containers have a
+healthcheck: n8n waits until the API has loaded the embedding model. Ports are published only
+on `127.0.0.1`, because neither the webhook nor the chat requires authentication.
 
-## Uso
+## Usage
 
-Requiere [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run python -m rag.download            # baja los PDFs de demo a docs/
-uv run python -m rag.ingest docs/        # indexa (la primera vez baja el modelo, ~220 MB)
+uv run python -m rag.download            # downloads the demo PDFs into docs/
+uv run python -m rag.ingest docs/        # builds the index (first run downloads the model, ~220 MB)
 uv run python -m rag.search "¿cuántos senadores tiene cada provincia?"
 uv run pytest
 
-cp .env.example .env                     # y completá GEMINI_API_KEY (gratis en aistudio.google.com)
-uv run python -m rag.evaluate            # o --retrieval-only, sin LLM
+cp .env.example .env                     # and fill in GEMINI_API_KEY (free at aistudio.google.com)
+uv run python -m rag.evaluate            # or --retrieval-only, without an LLM
 uv run uvicorn rag.api:app --reload
-# docs interactivas: http://127.0.0.1:8000/docs
+# interactive docs: http://127.0.0.1:8000/docs
 curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
      -d '{"question": "¿cuántos días tengo para devolver una compra online?"}'
 ```
 
-### Con Docker y n8n
+The example questions ask how many senators each province has, and how many days you have
+to return an online purchase.
 
-Con el índice ya armado (`rag.download` y `rag.ingest`, arriba) y el `.env` completo:
+### With Docker and n8n
+
+With the index already built (`rag.download` and `rag.ingest`, above) and `.env` filled in:
 
 ```bash
-docker compose up -d --build --wait      # la primera vez tarda: baja imágenes y el modelo
+docker compose up -d --build --wait      # first run is slow: pulls images and the model
 docker compose exec n8n n8n import:workflow --input=/workflows/preguntar.json
 docker compose exec n8n n8n publish:workflow --id=ragPreguntar0001
-docker compose restart n8n               # para que tome el flujo publicado
+docker compose restart n8n               # so it picks up the published workflow
 
-curl -X POST http://localhost:5678/webhook/preguntar -H "Content-Type: application/json"      -d '{"question": "¿cuántos días tengo para devolver una compra online?"}'
+curl -X POST http://localhost:5678/webhook/preguntar -H "Content-Type: application/json" \
+     -d '{"question": "¿cuántos días tengo para devolver una compra online?"}'
 ```
 
 - Chat: <http://localhost:5678/webhook/6f1c2a10-1002-4a00-9000-000000000002/chat>
-- Editor de n8n: <http://localhost:5678> (la primera vez pide crear un usuario local)
-- En Git Bash (Windows), anteponé `MSYS_NO_PATHCONV=1` al `import:workflow`.
-- `docker compose down` apaga todo y conserva los datos.
+- n8n editor: <http://localhost:5678> (the first time it asks you to create a local user)
+- In Git Bash (Windows), prefix `import:workflow` with `MSYS_NO_PATHCONV=1`.
+- `docker compose down` stops everything and keeps the data.
